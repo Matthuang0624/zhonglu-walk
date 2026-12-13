@@ -38,7 +38,8 @@ button,.btn{font:inherit;font-weight:700;color:#f6e3b8;background:#2b2a2ee6;bord
 body:after{content:"";position:fixed;inset:0;pointer-events:none;z-index:0;box-shadow:inset 0 0 70px #5a243055}
 #sky{display:none}
 #tools{bottom:auto;left:10px;top:calc(128px + env(safe-area-inset-top));flex-direction:column;align-items:flex-start}#tools button{font-size:11px;padding:5px 9px}
-</style></head><body>
+#rot{display:none;position:fixed;inset:0;z-index:99;background:#2b2520;color:#f3e6cc;font:700 20px sans-serif;align-items:center;justify-content:center;text-align:center}@media (orientation:landscape) and (max-height:520px){#rot{display:flex}}
+</style></head><body><div id="rot">📱 請把手機轉回直的<br>遊戲只支援直向</div>
 <div id="pins"></div>
 <div style="position:fixed;z-index:3;right:6px;bottom:2px;font-size:9px;opacity:.7">地圖 © OpenStreetMap contributors</div>
 <div id="note"></div>
@@ -329,20 +330,21 @@ const joy={x:0,y:0},st=$("stick");let pid=null;
 const mv=e=>{if(e.pointerId!==pid)return;const r=st.getBoundingClientRect();let x=(e.clientX-r.left-63)/45,y=(e.clientY-r.top-63)/45;const l=Math.hypot(x,y);if(l>1){x/=l;y/=l}joy.x=x;joy.y=y;$("knob").style.transform=`translate(${x*40}px,${y*40}px)`};
 st.onpointerdown=e=>{pid=e.pointerId;st.setPointerCapture(pid);shut();mv(e)};st.onpointermove=mv;
 st.onpointerup=st.onpointercancel=()=>{pid=null;joy.x=joy.y=0;$("knob").style.transform=""};
-function stopGps(){if(watch!==null)navigator.geolocation.clearWatch(watch);watch=null;mode="sim";acc=0}
+let gpsT=null;function stopGps(){gpsT=null;if(watch!==null)navigator.geolocation.clearWatch(watch);watch=null;mode="sim";acc=0}
 if($("gps"))$("gps").onclick=()=>{
  if(watch!==null){stopGps();msg="";$("gps").textContent="📍 開始定位";return}
  if(!navigator.geolocation){msg="這個瀏覽器不支援定位";return}
  mode="gps";msg="定位中…";$("gps").textContent="🕹 改用搖桿";
- watch=navigator.geolocation.watchPosition(r=>{acc=r.coords.accuracy;pos.copy(W3(r.coords.latitude,r.coords.longitude));msg=`定位誤差 ${Math.round(acc)} 公尺`+(acc>60?"，暫不解鎖":"")},
+ watch=navigator.geolocation.watchPosition(r=>{acc=r.coords.accuracy;{const w=W3(r.coords.latitude,r.coords.longitude);if(!gpsT){gpsT=w.clone();pos.copy(w)}else gpsT.copy(w)};msg=`定位誤差 ${Math.round(acc)} 公尺`+(acc>60?"，暫不解鎖":"")},
  ()=>{stopGps();msg="定位被拒絕或被擋住，請用搖桿";$("gps").textContent="📍 開始定位"},{enableHighAccuracy:true,maximumAge:2000,timeout:20000})};
 const CX=Math.sin(.12),CZ=Math.cos(.12);
 let prev=0,walk=0,head=Math.atan2(-.77,.638);const old=new THREE.Vector3().copy(pos);
 function frame(t){
  const dt=Math.min(.05,(t-prev)/1000);prev=t;
  if(mode==="sim"){head-=joy.x*1.9*dt;pos.x+=Math.sin(head)*-joy.y*9*dt;pos.z+=Math.cos(head)*-joy.y*9*dt}
+ if(mode==="gps"&&gpsT){const gx=gpsT.x-pos.x,gz=gpsT.z-pos.z,gd=Math.hypot(gx,gz);if(gd>8)pos.copy(gpsT);else{const k=Math.min(1,dt*1.8);pos.x+=gx*k;pos.z+=gz*k}if(gd>.5){let a=Math.atan2(gx,gz)-head;a=Math.atan2(Math.sin(a),Math.cos(a));head+=a*Math.min(1,dt*2.5)}}
  const dx=pos.x-old.x,dz=pos.z-old.z,moving=Math.hypot(dx,dz)>.01;old.copy(pos);
- if(moving){if(mode==="gps")head=Math.atan2(dx,dz);walk+=dt*11}me.g.rotation.y=head;
+ if(moving){walk+=dt*11}me.g.rotation.y=head;
  const sw=moving?Math.sin(walk)*.7:0;me.legs[0].rotation.x=sw;me.legs[1].rotation.x=-sw;me.arms[0].rotation.x=-sw;me.arms[1].rotation.x=sw;
  me.g.position.set(pos.x,.2+(moving?Math.abs(Math.cos(walk))*.15:0),pos.z);
  guide.g.rotation.y=Math.atan2(pos.x-guide.g.position.x,pos.z-guide.g.position.z);
@@ -675,6 +677,20 @@ const life0=window.life;window.life=tab=>{life0(tab);if(tab!=="today"||!sheet.la
  [...sheet.querySelectorAll(".row,p.muted")].forEach(e=>e.remove());
  sheet.lastElementChild.insertAdjacentHTML("beforebegin",`<h3>🚶 散步任務</h3><p class="muted">${ROUTE}</p>`+QS.map(x=>`<div class="row"><span class="${qDone(x)?"ok":""}">${qDone(x)?"✅":"⬜"} ${x.n}</span>${qDone(x)?"":`<button onclick="quest('${x.id}')">打卡</button>`}</div>`).join(""))};
 const card1=card;card=function(p){card1(p);const x=QS.find(x=>x.at===p.id);if(x&&sheet.lastElementChild&&(p.story?S.found[p.id]:1))sheet.lastElementChild.insertAdjacentHTML("beforebegin",`<button onclick="quest('${x.id}')">${qDone(x)?"✅ 今天已打卡":"🚶 散步任務打卡"}</button>`)};
+// 走到任務點自動跳出打卡
+if(!S.qp)S.qp={};
+setInterval(()=>{if(mode!=="gps"||sheet.style.display==="block")return;for(const x of QS){if(qDone(x)||S.qp[x.id]===today())continue;const p=P_(x.at);if(!p)continue;if(meters(pos,p.model||p.v)<40){S.qp[x.id]=today();save();jingle();try{navigator.vibrate&&navigator.vibrate(200)}catch(e){}banner("到了！",x.n);quest(x.id);break}}},3000);
+// 鏡頭被大樓擋住時拉近；人在樓裡時改從上方看
+{const RC=new THREE.Raycaster(),occ=[],up=new THREE.Vector3(0,-1,0);let built=0,cd=1,ov=0,n=0;
+ const at0=window.animeTick;window.animeTick=()=>{at0&&at0();
+  if(!built){built=1;scene.traverse(o=>{if(!o.isMesh||!o.geometry)return;for(let q=o;q;q=q.parent)if(q===dome)return;if(o.material&&o.material.side!==THREE.FrontSide)return;o.geometry.computeBoundingBox();const b=o.geometry.boundingBox,w=Math.max(b.max.x-b.min.x,b.max.z-b.min.z);if(b.max.y+o.position.y>6&&b.max.y-b.min.y>3)occ.push(o)})}
+  if(n++%3===0){const from=new THREE.Vector3(pos.x,2.4,pos.z),dir=cam.position.clone().sub(from),L=dir.length();dir.normalize();
+   RC.set(new THREE.Vector3(pos.x,300,pos.z),up);RC.far=400;const top=RC.intersectObjects(occ,false)[0];ov=top&&top.point.y>3?top.point.y:0;
+   RC.set(from,dir);RC.far=L;const h=RC.intersectObjects(occ,false)[0];window._cdT=h?Math.max(.18,(h.distance-1.2)/L):1}
+  cd+=((window._cdT||1)-cd)*.25;
+  const fx=Math.sin(head),fz=Math.cos(head);
+  if(ov){cam.position.set(pos.x-fx*3,ov+16,pos.z-fz*3);cam.lookAt(pos.x+fx*2,ov,pos.z+fz*2)}
+  else if(cd<.99){const from=new THREE.Vector3(pos.x,2.4,pos.z);cam.position.lerpVectors(from,cam.position,cd);cam.position.y+=(1-cd)*4;cam.lookAt(pos.x+fx*14,3.6,pos.z+fz*14)}}}
 newDay();check();hudR();
 })();
 inside="bk";requestAnimationFrame(frame);
